@@ -22,7 +22,7 @@ export const useTypewriter = (
     const [displayText, setDisplayText] = useState('')
     const [isTyping, setIsTyping] = useState(false)
     const [isComplete, setIsComplete] = useState(false)
-    const timeoutRef = useRef<NodeJS.Timeout>()
+    const timeoutRef = useRef<ReturnType<typeof setTimeout>>()
     const indexRef = useRef(0)
 
     const startTyping = useCallback(() => {

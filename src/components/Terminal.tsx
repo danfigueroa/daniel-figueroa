@@ -1,536 +1,387 @@
-// src/components/Terminal.tsx
-import React, { useState, useEffect, useRef } from 'react'
-import {
-    commandLink,
-    commandsEn,
-    commandsPt,
-    COMMAND_NAMES,
-} from '../commands'
-import {
-    findClosestCommand,
-    getCompletions,
-    longestCommonPrefix,
-} from '../commands/matching'
-import { ParticleEffect } from './ParticleEffect'
-
-interface Line {
-    content: string
-    isHtml?: boolean
-    id: string
-    isProcessing?: boolean
-    isSystem?: boolean // Identifica mensagens do sistema que devem aparecer instantaneamente
-}
-
-type Language = 'en' | 'pt'
-
-const PROMPT_USER = 'danfigueroa'
-const PROMPT_AT = '@'
-const PROMPT_LOCATION = 'terminal:~$ '
+import { useEffect, useRef, useState } from 'react'
+import { commandLink, commandsEn, commandsPt, COMMAND_NAMES } from '../commands'
+import { findClosestCommand, getCompletions, longestCommonPrefix } from '../commands/matching'
+import { Avatar, type Reaction } from './Avatar'
+import { Device } from './Device'
+import { Name } from './WelcomeArt'
+import { Icon } from './Icon'
 
 const translations = {
     en: {
         role: 'Backend Software Engineer',
-        focus: 'Node.js · TypeScript · Go · Distributed systems · Cloud',
-        helpMsg:
-            "Type 'help' to explore experience, projects and contact.",
-        hint: '💡 Tab autocompletes · ↑/↓ browses history',
-        touchHint: '💡 Tap a command to run it · use the key bar for Tab and history',
-        langHint: "Language: English — type 'lang' to switch",
-        unrecognizedCmd: (cmd: string) => `Command not recognized: ${cmd}`,
-        didYouMean: (cmd: string) =>
-            `Did you mean: ${commandLink(cmd)}?`,
-        langChanged: 'Language changed to English',
-        extraKeys: {
-            tab: 'Complete',
-            prev: 'Previous command',
-            next: 'Next command',
-            accept: 'Accept suggestion',
-        },
+        focus: 'Distributed systems',
+        commands: 'Available commands',
+        hint: 'Click to run',
+        online: 'Online',
+        placeholder: 'Type a command...',
+        complete: 'Autocomplete',
+        history: 'History',
+        run: 'Run',
+        change: 'Mudar para português',
+        changed: 'Language changed to English',
+        unknown: 'Command not recognized',
+        suggest: 'Did you mean',
+        prev: 'Previous command',
+        next: 'Next command',
+        accept: 'Accept suggestion',
     },
     pt: {
         role: 'Engenheiro de Software Backend',
-        focus: 'Node.js · TypeScript · Go · Sistemas distribuídos · Cloud',
-        helpMsg:
-            "Digite 'help' para explorar experiência, projetos e contato.",
-        hint: '💡 Tab completa · ↑/↓ navega o histórico',
-        touchHint:
-            '💡 Toque num comando para executá-lo · use a barra para Tab e histórico',
-        langHint: "Idioma: Português — digite 'lang' para trocar",
-        unrecognizedCmd: (cmd: string) => `Comando não reconhecido: ${cmd}`,
-        didYouMean: (cmd: string) =>
-            `Você quis dizer: ${commandLink(cmd)}?`,
-        langChanged: 'Idioma alterado para Português',
-        extraKeys: {
-            tab: 'Completar',
-            prev: 'Comando anterior',
-            next: 'Próximo comando',
-            accept: 'Aceitar sugestão',
-        },
+        focus: 'Sistemas distribuídos',
+        commands: 'Comandos disponíveis',
+        hint: 'Clique para executar',
+        online: 'Online',
+        placeholder: 'Digite um comando...',
+        complete: 'Completar',
+        history: 'Histórico',
+        run: 'Executar',
+        change: 'Switch to English',
+        changed: 'Idioma alterado para português',
+        unknown: 'Comando não reconhecido',
+        suggest: 'Você quis dizer',
+        prev: 'Comando anterior',
+        next: 'Próximo comando',
+        accept: 'Aceitar sugestão',
     },
 }
 
-// Idioma inicial a partir da preferência do navegador — visitantes
-// brasileiros abrem o site já em português.
-const detectLanguage = (): Language =>
-    navigator.language?.toLowerCase().startsWith('pt') ? 'pt' : 'en'
+type Language = keyof typeof translations
+type Entry = { command?: string; html?: string; message?: string; suggestion?: string }
+const shortcuts = [
+    'about',
+    'experience',
+    'projects',
+    'tech',
+    'github',
+    'contact',
+    'help',
+    'lang',
+    'clear',
+] as const satisfies readonly (typeof COMMAND_NAMES)[number][]
 
-// Bloco inicial do terminal, remontado também pelo comando `clear`.
-const buildWelcomeLines = (lang: Language): Line[] => {
-    const t = translations[lang]
-    return [
-        {
-            content: `<span class="company">Daniel Macedo Figueroa</span> — ${t.role}`,
-            id: 'welcome-0',
-            isHtml: true,
-            isSystem: true,
-        },
-        {
-            content: `<span class="intro-focus">${t.focus}</span>`,
-            id: 'focus-1',
-            isHtml: true,
-            isSystem: true,
-        },
-        { content: t.helpMsg, id: 'help-2', isHtml: false, isSystem: true },
-        {
-            content: `<span class="hint-line">${t.hint}</span>`,
-            id: 'hint-3',
-            isHtml: true,
-            isSystem: true,
-        },
-        {
-            content: `<span class="touch-hint-line">${t.touchHint}</span>`,
-            id: 'touch-hint-4',
-            isHtml: true,
-            isSystem: true,
-        },
-    ]
+function Prompt() {
+    return (
+        <span className="prompt">
+            <span>danfigueroa</span> <b>~</b> ❯
+        </span>
+    )
 }
 
-export const Terminal: React.FC = () => {
-    const [history, setHistory] = useState<Line[]>([])
-    const [currentInput, setCurrentInput] = useState<string>('')
-    const [language, setLanguage] = useState<Language>(detectLanguage)
-    const [commandHistory, setCommandHistory] = useState<string[]>([])
-    const [historyIndex, setHistoryIndex] = useState<number>(-1)
-    const [isProcessing, setIsProcessing] = useState<boolean>(false)
-    const [lineCounter, setLineCounter] = useState<number>(0)
-    const [showParticles, setShowParticles] = useState<boolean>(false)
-    const containerRef = useRef<HTMLDivElement>(null)
+export function Terminal() {
+    const [language, setLanguage] = useState<Language>(() =>
+        navigator.language.startsWith('pt') ? 'pt' : 'en',
+    )
+    const t = translations[language]
+    const [entries, setEntries] = useState<Entry[]>([])
+    const [history, setHistory] = useState<string[]>([])
+    const [index, setIndex] = useState(-1)
+    const [input, setInput] = useState('')
+    const [busy, setBusy] = useState(false)
     const inputRef = useRef<HTMLInputElement>(null)
+    const body = useRef<HTMLDivElement>(null)
+    const [scrolled, setScrolled] = useState(false)
+
+    const [reaction, setReaction] = useState<{ name: Reaction; id: number }>()
+    function reactTo(name: Reaction) {
+        setReaction((previous) => ({ name, id: (previous?.id ?? 0) + 1 }))
+    }
+    const [compact, setCompact] = useState(false)
+    const intro = useRef<HTMLDivElement>(null)
 
     useEffect(() => {
-        // Ao iniciar, mostra a mensagem de boas-vindas no idioma detectado
-        setHistory(buildWelcomeLines(language))
-        setLineCounter(5)
+        const observer = new IntersectionObserver(
+            ([item]) => setCompact(item.intersectionRatio < 0.65),
+            { root: body.current, threshold: 0.65 },
+        )
+        const pane = body.current!
+        const welcome = intro.current!
+        // Short results should leave the command list visible below the header.
+        const measure = () => pane.style.setProperty('--intro-height', welcome.offsetHeight + 'px')
+        measure()
+        const resize = new ResizeObserver(measure)
+        resize.observe(welcome)
+        observer.observe(welcome)
+        return () => {
+            observer.disconnect()
+            resize.disconnect()
+        }
     }, [])
 
     useEffect(() => {
-        if (containerRef.current) {
-            containerRef.current.scrollTop = containerRef.current.scrollHeight
-        }
-    }, [history])
+        if (!reaction) return
+        const timer = setTimeout(() => setReaction(undefined), 1600)
+        return () => clearTimeout(timer)
+    }, [reaction])
 
-    // No celular o teclado virtual encolhe a área visível sem mudar o `vh`.
-    // Expor a altura real em --vvh mantém o prompt e a barra de teclas logo
-    // acima do teclado.
+    const avatarProps = { reaction: reaction?.name, sequence: reaction?.id, typing: !!input }
+
     useEffect(() => {
+        document.documentElement.lang = language
+    }, [language])
+    useEffect(() => {
+        if (matchMedia('(pointer:fine)').matches) inputRef.current?.focus()
         const viewport = window.visualViewport
         if (!viewport) return
-
-        const update = () => {
-            document.documentElement.style.setProperty(
-                '--vvh',
-                `${viewport.height}px`
+        const resize = () => {
+            document.documentElement.style.setProperty('--vvh', viewport.height + 'px')
+            document.documentElement.classList.toggle(
+                'keyboard',
+                viewport.height < window.innerHeight - 120 && viewport.scale === 1,
             )
-            if (containerRef.current) {
-                containerRef.current.scrollTop = containerRef.current.scrollHeight
-            }
         }
-
-        update()
-        viewport.addEventListener('resize', update)
-        return () => viewport.removeEventListener('resize', update)
+        resize()
+        viewport.addEventListener('resize', resize)
+        return () => viewport.removeEventListener('resize', resize)
     }, [])
 
-    // Sugestão inline: primeiro comando que casa com o que já foi digitado.
-    // Derivado do render, não guardado em estado.
-    const trimmedInput = currentInput.trim()
+    useEffect(() => {
+        const pane = body.current!
+        const last = pane.lastElementChild as HTMLElement
+        pane.scrollTop = entries.length ? last.offsetTop - 16 : 0
+    }, [entries])
+
     const suggestion =
-        trimmedInput !== '' && !currentInput.includes(' ')
-            ? COMMAND_NAMES.find((name) =>
-                  name.startsWith(trimmedInput.toLowerCase())
-              )
+        input && !/\s/.test(input)
+            ? COMMAND_NAMES.find((name) => name.startsWith(input.toLowerCase()))
             : undefined
-    const ghost = suggestion ? suggestion.slice(currentInput.length) : ''
+    const ghost = suggestion?.slice(input.length)
+    const append = (entry: Entry) => setEntries((list) => [...list, entry])
 
-    const addSystemLine = (
-        content: string,
-        idPrefix: string,
-        isHtml = false
-    ) => {
-        setHistory((h) => [
-            ...h,
-            { content, id: `${idPrefix}-${lineCounter}`, isHtml, isSystem: true },
-        ])
-        setLineCounter((prev) => prev + 1)
-    }
-
-    const handleTabCompletion = () => {
-        const matches = getCompletions(currentInput, COMMAND_NAMES)
-        if (matches.length === 0) return
-
-        if (matches.length === 1) {
-            setCurrentInput(matches[0])
-            return
-        }
-
-        const common = longestCommonPrefix(matches)
-        if (common.length > trimmedInput.length) {
-            setCurrentInput(common)
-            return
-        }
-
-        // O prefixo comum não avança: lista as opções, como faz um shell.
-        addSystemLine(
-            matches.map(commandLink).join(' &nbsp; '),
-            'completions',
-            true
-        )
-    }
-
-    // Ações de teclado isoladas para servirem tanto ao teclado físico quanto
-    // à barra de teclas extras do celular.
-    const acceptSuggestion = () => {
-        if (suggestion && ghost !== '') setCurrentInput(suggestion)
-    }
-
-    const historyPrev = () => {
-        if (commandHistory.length > 0 && historyIndex < commandHistory.length - 1) {
-            const newIndex = historyIndex + 1
-            setHistoryIndex(newIndex)
-            setCurrentInput(commandHistory[newIndex])
-        }
-    }
-
-    const historyNext = () => {
-        if (historyIndex > 0) {
-            const newIndex = historyIndex - 1
-            setHistoryIndex(newIndex)
-            setCurrentInput(commandHistory[newIndex])
-        } else if (historyIndex === 0) {
-            setHistoryIndex(-1)
-            setCurrentInput('')
-        }
-    }
-
-    // Barra de teclas do celular: o preventDefault no pointerdown mantém o
-    // foco no input, então o teclado virtual não fecha a cada toque.
-    const extraKeys = [
-        { label: 'Tab', name: 'tab', action: handleTabCompletion },
-        { label: '↑', name: 'prev', action: historyPrev },
-        { label: '↓', name: 'next', action: historyNext },
-        { label: '→', name: 'accept', action: acceptSuggestion },
-    ] as const
-
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-        if (e.key === 'Tab') {
-            // Sem o preventDefault o foco escaparia do terminal.
-            e.preventDefault()
-            if (!isProcessing) handleTabCompletion()
-        } else if (e.key === 'ArrowRight') {
-            // Aceita a sugestão apenas com o caret no fim do texto, para não
-            // atrapalhar a navegação normal dentro do que já foi digitado.
-            if (
-                suggestion &&
-                ghost !== '' &&
-                e.currentTarget.selectionStart === currentInput.length
-            ) {
-                e.preventDefault()
-                acceptSuggestion()
+    async function execute(command: string) {
+        if (busy || !command) return
+        const key = command.toLowerCase()
+        const name = COMMAND_NAMES.find((item) => item === key)
+        reactTo(key === 'language' ? 'lang' : (name ?? 'error'))
+        setInput('')
+        setIndex(-1)
+        setHistory((list) => [command, ...list.filter((item) => item !== command)].slice(0, 50))
+        if (matchMedia('(pointer:fine)').matches) inputRef.current?.focus()
+        if (key === 'clear') {
+            setEntries([])
+        } else if (key === 'lang' || key === 'language') {
+            const next = language === 'pt' ? 'en' : 'pt'
+            setLanguage(next)
+            append({ command, message: translations[next].changed })
+        } else if (name) {
+            setBusy(true)
+            try {
+                const commands = language === 'en' ? commandsEn : commandsPt
+                append({ command, html: await commands[key]() })
+            } finally {
+                setBusy(false)
             }
-        } else if (e.key === 'ArrowUp') {
-            e.preventDefault()
-            historyPrev()
-        } else if (e.key === 'ArrowDown') {
-            e.preventDefault()
-            historyNext()
-        } else if (e.key === 'Backspace') {
-            return // Deixa o input handle o backspace naturalmente
-        } else if (
-            e.key.length === 1 &&
-            !e.ctrlKey &&
-            !e.metaKey &&
-            !e.altKey
-        ) {
-            return // Deixa o input handle o caractere naturalmente
-        } else if (e.key === 'Enter') {
-            if (!isProcessing) {
-                setShowParticles(true)
-                executeCommand(currentInput.trim())
-            }
-            e.preventDefault()
-        }
-    }
-
-    const executeCommand = (cmd: string) => {
-        setIsProcessing(true)
-        
-        // Adiciona comando ao histórico se não estiver vazio
-        if (cmd.trim() !== '') {
-            setCommandHistory(prev => {
-                const newHistory = [cmd, ...prev.filter(c => c !== cmd)].slice(0, 50) // Mantém últimos 50 comandos únicos
-                return newHistory
+        } else {
+            append({
+                command,
+                message: t.unknown,
+                suggestion: findClosestCommand(key, COMMAND_NAMES),
             })
         }
-        
-        // Reset do índice do histórico
-        setHistoryIndex(-1)
-        
-        // Linha do usuário com formatação HTML para manter as cores e aparece instantaneamente
-        const userLineId = `user-${lineCounter}`
-        const promptHtml = `<span class="prompt"><span class="prompt-user">${PROMPT_USER}</span><span class="prompt-at">${PROMPT_AT}</span><span class="prompt-location">${PROMPT_LOCATION}</span></span>${cmd}`
-        setHistory((h) => [
-            ...h,
-            { content: promptHtml, id: userLineId, isHtml: true, isSystem: true },
-        ])
-        setLineCounter(prev => prev + 1)
-
-        // Nome normalizado uma única vez: comparações e lookup no registry
-        // precisam concordar, senão `Clear` funciona e `About` não.
-        const normalized = cmd.trim().toLowerCase()
-
-        // Simula um pequeno delay de processamento
-        setTimeout(() => {
-            if (normalized === 'clear') {
-                // Limpa o terminal e restaura as mensagens iniciais
-                setHistory(buildWelcomeLines(language))
-                setCurrentInput('')
-                setIsProcessing(false)
-                setLineCounter(5)
-                return
-            }
-
-            if (normalized === '') {
-                // Comando vazio
-                setCurrentInput('')
-                setIsProcessing(false)
-                return
-            }
-
-            // Comando especial para trocar idioma
-            if (normalized === 'lang' || normalized === 'language') {
-                const newLang = language === 'en' ? 'pt' : 'en'
-                setLanguage(newLang)
-                const t = translations[newLang]
-                const langLineId = `lang-${lineCounter}`
-                setHistory((h) => [...h, { content: t.langChanged, id: langLineId, isHtml: false, isSystem: true }])
-                setLineCounter(prev => prev + 1)
-                setCurrentInput('')
-                setIsProcessing(false)
-                return
-            }
-
-            const currentCommands = language === 'en' ? commandsEn : commandsPt
-            const t = translations[language]
-
-            const handler = currentCommands[normalized]
-            if (handler) {
-                const result = handler()
-                if (result instanceof Promise) {
-                    result.then((r) => {
-                        if (r) addHtmlLine(r)
-                        setIsProcessing(false)
-                    })
-                } else {
-                    if (result) {
-                        addHtmlLine(result)
-                    }
-                    setIsProcessing(false)
-                }
-            } else {
-                // Erro e, quando houver um comando parecido, o "did you mean"
-                // para o typo não virar um beco sem saída.
-                const closest = findClosestCommand(normalized, COMMAND_NAMES)
-                const errorHtml = closest
-                    ? `${t.unrecognizedCmd(cmd)}<br>${t.didYouMean(closest)}`
-                    : t.unrecognizedCmd(cmd)
-                setHistory((h) => [
-                    ...h,
-                    {
-                        content: errorHtml,
-                        id: `error-${lineCounter}`,
-                        isHtml: true,
-                        isSystem: true,
-                    },
-                ])
-                setLineCounter(prev => prev + 1)
-                setIsProcessing(false)
-            }
-
-            setCurrentInput('')
-        }, 150) // Pequeno delay para simular processamento
     }
 
-    const addHtmlLine = (html: string) => {
-        // Substitui \n por <br> para formatação
-        const formatted = html.replace(/\n/g, '<br>')
-        const htmlLineId = `html-${lineCounter}`
-        setHistory((h) => [...h, { content: formatted, isHtml: true, id: htmlLineId }])
-        setLineCounter(prev => prev + 1)
+    function complete() {
+        const matches = getCompletions(input, COMMAND_NAMES)
+        const prefix = longestCommonPrefix(matches)
+        if (matches.length === 1 || prefix.length > input.trim().length) setInput(prefix)
+        else if (matches.length) append({ html: matches.map(commandLink).join(' &nbsp; ') })
     }
 
-    const focusTerminal = () => {
-        if (inputRef.current) {
-            inputRef.current.focus()
-        }
+    function recall(direction: number) {
+        const next = Math.min(history.length - 1, Math.max(-1, index + direction))
+        setIndex(next)
+        setInput(history[next] ?? '')
     }
 
-    // Comandos na saída (help, "did you mean", lista do Tab) são tocáveis.
-    // Executar sem focar o input evita que o teclado virtual cubra a resposta.
-    const handleBodyClick = (e: React.MouseEvent<HTMLDivElement>) => {
-        const link = (e.target as HTMLElement).closest<HTMLElement>('[data-cmd]')
-        const name = link?.dataset.cmd
-        if (name && (COMMAND_NAMES as readonly string[]).includes(name)) {
-            if (!isProcessing) {
-                setShowParticles(true)
-                executeCommand(name)
-            }
-            return
-        }
-        focusTerminal()
+    function keyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+        if (e.nativeEvent.isComposing) return
+        if (e.key === 'Tab' && !e.shiftKey) complete()
+        else if (e.key === 'ArrowUp') recall(1)
+        else if (e.key === 'ArrowDown') recall(-1)
+        else if (
+            e.key === 'ArrowRight' &&
+            ghost &&
+            suggestion &&
+            e.currentTarget.selectionStart === input.length
+        )
+            setInput(suggestion)
+        else if (e.key === 'Enter') execute(input.trim())
+        else return
+        e.preventDefault()
     }
 
     return (
-        <div className="terminal-container">
-            <div className="terminal-header" onClick={focusTerminal}>
-                <div className="mac-buttons">
-                    <button
-                        className="mac-button mac-close"
-                        aria-label="Close"
-                    ></button>
-                    <button
-                        className="mac-button mac-minimize"
-                        aria-label="Minimize"
-                    ></button>
-                    <button
-                        className="mac-button mac-expand"
-                        aria-label="Expand"
-                    ></button>
-                </div>
-                <div className="terminal-header-title">
-                    danfigueroa — ~
-                </div>
-                {/* Ocupa o mesmo slot do antigo espaçador, mantendo o título centralizado */}
-                <span
-                    className="lang-indicator"
-                    title={translations[language].langHint}
-                >
-                    {language.toUpperCase()}
-                </span>
-            </div>
-            <div
-                className="terminal-body"
-                tabIndex={0}
-                ref={containerRef}
-                style={{ outline: 'none' }}
-                onClick={handleBodyClick}
-            >
-                {history.map((line, i) => {
-                    // Mensagens do sistema aparecem instantaneamente
-                    if (line.isSystem) {
-                        if (line.isHtml) {
-                            return (
-                                <div 
-                                    key={line.id} 
-                                    className="html-line system-line"
-                                    dangerouslySetInnerHTML={{ __html: line.content }}
-                                />
-                            )
-                        } else {
-                            return (
-                                <div 
-                                    key={line.id} 
-                                    className="text-line system-line"
-                                >
-                                    {line.content}
-                                </div>
-                            )
-                        }
-                    }
-                    
-                    // Mensagens normais aparecem instantaneamente
-                    if (line.isHtml) {
-                        return (
-                            <div 
-                                key={line.id} 
-                                className="html-line"
-                                dangerouslySetInnerHTML={{ __html: line.content }}
-                            />
-                        )
-                    } else {
-                        return (
-                            <div 
-                                key={line.id} 
-                                className="text-line"
-                            >
-                                {line.content}
-                            </div>
-                        )
-                    }
-                })}
-                <div className="prompt-line">
-                    <span className="prompt">
-                        <span className="prompt-user">{PROMPT_USER}</span>
-                        <span className="prompt-at">{PROMPT_AT}</span>
-                        <span className="prompt-location">
-                            {PROMPT_LOCATION}
-                        </span>
-                    </span>
-                    <span className="prompt-input">{currentInput}</span>
-                    <span className={`cursor ${isProcessing ? 'processing' : ''}`}></span>
-                    {ghost && (
-                        <span
-                            className="ghost-suggestion"
-                            onClick={acceptSuggestion}
-                        >
-                            {ghost}
-                        </span>
+        <Device>
+            <main>
+                <header>
+                    {compact ? (
+                        <Avatar compact {...avatarProps} />
+                    ) : (
+                        <div className="lights" aria-hidden="true">
+                            <i />
+                            <i />
+                            <i />
+                        </div>
                     )}
-                    <input
-                        ref={inputRef}
-                        type="text"
-                        className="mobile-input"
-                        value={currentInput}
-                        onChange={(e) => setCurrentInput(e.target.value)}
-                        onKeyDown={handleKeyDown}
-                        autoCapitalize="none"
-                        autoComplete="off"
-                        autoCorrect="off"
-                        spellCheck="false"
-                        enterKeyHint="go"
-                    />
-                </div>
-            </div>
-            <div className="extra-keys">
-                {extraKeys.map(({ label, name, action }) => (
+                    <div className="title">
+                        <Icon name="terminal" />
+                        danfigueroa — zsh
+                    </div>
                     <button
-                        key={name}
-                        type="button"
-                        className="extra-key"
-                        aria-label={translations[language].extraKeys[name]}
-                        onPointerDown={(e) => {
-                            e.preventDefault()
-                            if (!isProcessing) action()
+                        className="language"
+                        title={t.change}
+                        aria-label={t.change}
+                        onClick={() => {
+                            setLanguage(language === 'pt' ? 'en' : 'pt')
+                            reactTo('lang')
                         }}
                     >
-                        {label}
+                        <Icon name="globe" />
+                        {language.toUpperCase()}
                     </button>
-                ))}
-            </div>
-            <ParticleEffect 
-                trigger={showParticles} 
-                onComplete={() => setShowParticles(false)} 
-            />
-        </div>
+                </header>
+                <div
+                    className="body"
+                    ref={body}
+                    onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 45)}
+                    onClick={(e) => {
+                        const target = e.target as HTMLElement
+                        const cmd = target.closest<HTMLElement>('[data-cmd]')?.dataset.cmd
+                        if (cmd) execute(cmd)
+                        else if (
+                            !target.closest('a,button') &&
+                            !window.getSelection()?.toString() &&
+                            matchMedia('(pointer:fine)').matches
+                        )
+                            inputRef.current?.focus()
+                    }}
+                >
+                    <section className="welcome">
+                        <div className="intro" ref={intro}>
+                            <Name />
+                            <h2>{t.role}</h2>
+                            <p>Node.js · TypeScript · Go · {t.focus} · Cloud</p>
+                            <Avatar {...avatarProps} />
+                        </div>
+                        <div className="heading">
+                            <h3>
+                                <Icon name="terminal" />
+                                {t.commands}
+                            </h3>
+                            <span>{t.hint}</span>
+                        </div>
+                        <div className="commands">
+                            {shortcuts.map((name) => (
+                                <button key={name} data-cmd={name}>
+                                    <Icon name={name} />
+                                    {name}
+                                    <Icon name="enter" />
+                                </button>
+                            ))}
+                        </div>
+                    </section>
+                    {entries.map((entry, i) => (
+                        <article key={i} aria-live="polite">
+                            {entry.command && (
+                                <div className="echo">
+                                    <Prompt /> {entry.command}
+                                </div>
+                            )}
+                            {entry.html && <div dangerouslySetInnerHTML={{ __html: entry.html }} />}
+                            {entry.message}
+                            {entry.suggestion && (
+                                <div>
+                                    {t.suggest}{' '}
+                                    <button className="cmd-link" data-cmd={entry.suggestion}>
+                                        {entry.suggestion}
+                                    </button>
+                                    ?
+                                </div>
+                            )}
+                        </article>
+                    ))}
+                </div>
+                <div className="input-row" onClick={() => inputRef.current?.focus()}>
+                    <Prompt />
+                    <div className="field">
+                        <input
+                            ref={inputRef}
+                            aria-label={t.placeholder}
+                            value={input}
+                            maxLength={128}
+                            onChange={(e) => setInput(e.target.value)}
+                            onKeyDown={keyDown}
+                            autoCapitalize="none"
+                            autoComplete="off"
+                            autoCorrect="off"
+                            spellCheck="false"
+                            enterKeyHint="go"
+                        />
+                        {!input && (
+                            <span className="placeholder">
+                                <i />
+                                {t.placeholder}
+                            </span>
+                        )}
+                        {ghost && (
+                            <span className="ghost">
+                                <span>{input}</span>
+                                <span onClick={() => setInput(suggestion!)}>{ghost}</span>
+                            </span>
+                        )}
+                    </div>
+                    {scrolled && !input ? (
+                        <button
+                            title={t.commands}
+                            aria-label={t.commands}
+                            className="back"
+                            onClick={(e) => {
+                                e.stopPropagation()
+                                body.current!.scrollTop = 0
+                                body.current!.querySelector('button')?.focus({
+                                    preventScroll: true,
+                                })
+                            }}
+                        >
+                            <Icon name="menu" />
+                            <span>{t.commands}</span>
+                        </button>
+                    ) : (
+                        <button aria-label={t.run} onClick={() => execute(input.trim())}>
+                            <Icon name="enter" />
+                        </button>
+                    )}
+                </div>
+                <footer>
+                    <div className="keys">
+                        <kbd>Tab</kbd>
+                        {t.complete}
+                        <kbd>↑ ↓</kbd>
+                        {t.history}
+                        <kbd>Enter</kbd>
+                        {t.run}
+                    </div>
+                    <div className="touch">
+                        {(
+                            [
+                                ['Tab', t.complete, complete],
+                                ['↑', t.prev, () => recall(1)],
+                                ['↓', t.next, () => recall(-1)],
+                                ['→', t.accept, () => setInput(suggestion || input)],
+                            ] as const
+                        ).map(([key, label, action]) => (
+                            <button
+                                key={key}
+                                aria-label={label}
+                                onPointerDown={(e) => e.preventDefault()}
+                                onClick={action}
+                            >
+                                {key}
+                            </button>
+                        ))}
+                    </div>
+                    <span className="online">{t.online}</span>
+                </footer>
+            </main>
+        </Device>
     )
 }

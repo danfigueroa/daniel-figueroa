@@ -1,0 +1,114 @@
+.avatar,
+.mini-avatar {
+    display: grid;
+    place-items: end center;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    pointer-events: none;
+}
+.mini-avatar {
+    width: 3.4em;
+    height: 2.65em;
+    align-self: flex-end;
+    justify-items: start;
+}
+.portrait {
+    position: relative;
+    height: 100%;
+    max-width: 100%;
+    container-type: inline-size;
+    aspect-ratio: 1;
+}
+.portrait > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    transform-origin: 50% 96%;
+}
+.lid {
+    opacity: 0;
+    animation: blink-eyes 5.3s steps(1) infinite;
+}
+.portrait[data-reaction] > svg {
+    animation: nod 0.55s ease;
+}
+.portrait[data-reaction='error'] > svg {
+    animation: puzzled 1.6s ease;
+}
+.portrait:is([data-reaction='contact'], [data-reaction='about']) .lid {
+    animation: happy-blink 1.6s steps(1);
+}
+.signal {
+    position: absolute;
+    left: 83%;
+    top: 8%;
+    display: grid;
+    place-items: center;
+    color: var(--mint);
+    font-size: 17cqw;
+    font-weight: bold;
+    line-height: 1;
+    animation: pop 1.6s ease both;
+}
+.signal svg {
+    width: 1em;
+    height: 1em;
+}
+.question {
+    color: var(--peach);
+}
+.mini-avatar .signal {
+    left: 100%;
+    top: 15%;
+    font-size: 0.98em;
+}
+@keyframes blink-eyes {
+    45%,
+    93% {
+        opacity: 1;
+    }
+    48%,
+    96% {
+        opacity: 0;
+    }
+}
+@keyframes happy-blink {
+    10% {
+        opacity: 1;
+    }
+    36% {
+        opacity: 0;
+    }
+}
+@keyframes nod {
+    35% {
+        transform: translateY(3%) rotate(-3deg);
+    }
+    70% {
+        transform: translateY(-1%) rotate(1deg);
+    }
+}
+@keyframes puzzled {
+    20%,
+    70% {
+        transform: rotate(6deg);
+    }
+}
+@keyframes pop {
+    from {
+        opacity: 0;
+        transform: translateY(35%) scale(0.5);
+    }
+    18% {
+        opacity: 1;
+        transform: translateY(-10%) scale(1.12);
+    }
+    32%,
+    78% {
+        opacity: 1;
+        transform: none;
+    }
+    to {
+        opacity: 0;
+        transform: translateY(-30%);
+    }
+}

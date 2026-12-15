@@ -31,7 +31,7 @@ export const COMMAND_NAMES = [
  * clique via `data-cmd` e só executa nomes presentes em `COMMAND_NAMES`.
  */
 export const commandLink = (name: string) =>
-    `<span class="cmd-link" data-cmd="${name}">${name}</span>`
+    `<button class="cmd-link" data-cmd="${name}">${name}</button>`
 
 const helpText = (label: string) =>
     `<span class="label">${label}</span> ${COMMAND_NAMES.map(commandLink).join(', ')}`
@@ -113,8 +113,8 @@ export const commandsPt: Commands = {
         '- Jest, TDD, Code Review, Monitoramento',
     contact: () =>
         '<span class="label">Informações de Contato:</span><br><br>' +
-        '📱 Telefone: +5573981358624<br>' +
-        '📧 Email: danielmfigueroa@gmail.com<br>' +
+        '📱 Telefone: <a href="tel:+5573981358624">+5573981358624</a><br>' +
+        '📧 Email: <a href="mailto:danielmfigueroa@gmail.com">danielmfigueroa@gmail.com</a><br>' +
         '💼 LinkedIn: <a href="https://linkedin.com/in/daniel-figueroa" target="_blank" rel="noopener noreferrer">linkedin.com/in/daniel-figueroa</a><br>' +
         '⚡ GitHub: <a href="https://github.com/danielfigueroa" target="_blank" rel="noopener noreferrer">github.com/danielfigueroa</a>',
     github: () =>
@@ -200,8 +200,8 @@ export const commandsEn: Commands = {
         '- Jest, TDD, Code Review, Monitoring',
     contact: () =>
         '<span class="label">Contact Information:</span><br><br>' +
-        '📱 Phone: +5573981358624<br>' +
-        '📧 Email: danielmfigueroa@gmail.com<br>' +
+        '📱 Phone: <a href="tel:+5573981358624">+5573981358624</a><br>' +
+        '📧 Email: <a href="mailto:danielmfigueroa@gmail.com">danielmfigueroa@gmail.com</a><br>' +
         '💼 LinkedIn: <a href="https://linkedin.com/in/daniel-figueroa" target="_blank" rel="noopener noreferrer">linkedin.com/in/daniel-figueroa</a><br>' +
         '⚡ GitHub: <a href="https://github.com/danielfigueroa" target="_blank" rel="noopener noreferrer">github.com/danielfigueroa</a>',
     github: () =>

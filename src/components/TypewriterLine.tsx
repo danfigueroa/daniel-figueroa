@@ -20,8 +20,7 @@ export const TypewriterLine: React.FC<TypewriterLineProps> = ({
 }) => {
     const [displayText, setDisplayText] = useState('')
     const [isTyping, setIsTyping] = useState(false)
-    const [currentIndex, setCurrentIndex] = useState(0)
-    const timeoutRef = useRef<NodeJS.Timeout>()
+    const timeoutRef = useRef<ReturnType<typeof setTimeout>>()
     const animationRef = useRef<number>()
 
     // Função para extrair texto puro do HTML para animação
@@ -100,7 +99,7 @@ export const TypewriterLine: React.FC<TypewriterLineProps> = ({
         }
 
         setIsTyping(true)
-        setCurrentIndex(0)
+        let currentIndex = 0
         setDisplayText('')
 
         const startTime = Date.now()
@@ -117,7 +116,7 @@ export const TypewriterLine: React.FC<TypewriterLineProps> = ({
             const targetIndex = Math.floor(progress * totalLength)
             
             if (targetIndex !== currentIndex) {
-                setCurrentIndex(targetIndex)
+                currentIndex = targetIndex
                 
                 if (isHtml) {
                     const partialHtml = buildPartialHtml(content, targetIndex)
